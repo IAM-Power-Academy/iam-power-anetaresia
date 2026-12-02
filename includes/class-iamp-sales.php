@@ -162,17 +162,33 @@ class IAMP_Sales {
 		if ( ! self::sheet_ready() ) {
 			return new WP_Error( 'iamp_sale', 'Regjistrimi i shitjeve nuk është lidhur ende. Njofto Mimozën.' );
 		}
+		$is_bonus = ! empty( $data['is_bonus'] );
+		if ( $is_bonus ) {
+			// Kurs i dhënë falas si pjesë e një oferte: pa të hyra, pa provizion.
+			$data['amount']         = 0;
+			$data['payment_method'] = 'Bonus (pa pagesë)';
+			$data['payment_ref']    = '';
+			$data['collected_by']   = 'company';
+			$data['note']           = trim( '🎁 BONUS (pa pagesë). ' . $data['note'] );
+		}
 		$cb = self::collector( isset( $data['collected_by'] ) ? $data['collected_by'] : '', (int) $data['trainer_id'] );
 		if ( is_wp_error( $cb ) ) {
 			return $cb;
 		}
-		$pct    = (float) $pkg->commission_pct;
+		// Mbrojtje nga regjistrimi i dyfishtë: e njëjta trajnere, i njëjti klient, kurs dhe shumë brenda 15 minutave.
+		$dup_key = 'iamp_sale_dup_' . md5( (int) $data['trainer_id'] . '|' . strtolower( $data['client_email'] ) . '|' . (int) $pkg->id . '|' . round( (float) $data['amount'], 2 ) );
+		$dup_id  = (int) get_transient( $dup_key );
+		if ( $dup_id ) {
+			return new WP_Error( 'iamp_sale', 'Kjo shitje (i njëjti klient, kurs dhe shumë) u regjistrua para pak minutash si #' . $dup_id . '. Nuk u regjistrua përsëri. Nëse është vërtet pagesë e dytë, prit 15 minuta ose shkruaje te shënimet.' );
+		}
+		$pct    = $is_bonus ? 0.0 : (float) $pkg->commission_pct;
 		$extras = array();
 		$ids    = array_filter( array_map( 'absint', (array) $data['extra_courses'] ) );
 		foreach ( $ids as $cid ) {
 			$extras[] = html_entity_decode( wp_strip_all_tags( get_the_title( $cid ) ), ENT_QUOTES, 'UTF-8' );
 		}
 		$id   = self::next_id();
+		set_transient( $dup_key, $id, 15 * MINUTE_IN_SECONDS );
 		$body = array(
 			'action'        => 'new',
 			'id'            => $id,

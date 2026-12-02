@@ -147,6 +147,8 @@ class IAMP_Team_Front {
 .iamt-ok{background:#ddf3e4;color:#1d6b35}.iamt-err{background:#fde3e3;color:#9b1c1c}
 .iamt-hint{font-size:13px;color:#6b7280;margin-top:4px}
 .iamt-check{display:flex;gap:10px;align-items:flex-start;font-weight:500!important}
+.iamt-bonusbox{display:block;font-weight:400;background:#fff7e0;border:1px solid #e9d49a;border-radius:9px;padding:10px 12px;margin-top:14px;cursor:pointer}
+.iamt-bonusbox input{margin-right:6px}
 .iamt-courses{max-height:170px;overflow:auto;border:1px solid #e6dfcf;border-radius:9px;padding:8px 12px;background:#fffdf8}
 .iamt-courses label{font-weight:400;margin:4px 0}
 .iamt-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}
@@ -255,15 +257,17 @@ class IAMP_Team_Front {
 			$trainer = absint( $p( 'iamp_trainer' ) );
 		}
 
-		$res = IAMP_Sales::create(
+		$is_bonus = ! empty( $_POST['iamp_is_bonus'] ); // phpcs:ignore
+		$res      = IAMP_Sales::create(
 			array(
+				'is_bonus'             => $is_bonus,
 				'trainer_id'           => $trainer,
 				'client_name'          => $p( 'iamp_client_name' ),
 				'client_email'         => sanitize_email( $p( 'iamp_client_email' ) ),
 				'client_phone'         => $p( 'iamp_client_phone' ),
 				'package_id'           => absint( $p( 'iamp_package' ) ),
 				'extra_courses'        => isset( $_POST['iamp_extra'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['iamp_extra'] ) ) : array(), // phpcs:ignore
-				'amount'               => (float) str_replace( ',', '.', $p( 'iamp_amount' ) ),
+				'amount'               => $is_bonus ? 0.0 : (float) str_replace( ',', '.', $p( 'iamp_amount' ) ),
 				'currency'             => $p( 'iamp_currency' ),
 				'payment_method'       => $p( 'iamp_method' ),
 				'payment_ref'          => $p( 'iamp_ref' ),
@@ -327,6 +331,9 @@ class IAMP_Team_Front {
 				<div class="iamt-hint">Email-i me të cilin klienti hyn në iampower.al. Klienti duhet ta ketë llogarinë para se ta regjistrosh shitjen.</div>
 				<div id="iamp_email_check" class="iamt-emailcheck" aria-live="polite"></div>
 
+				<label class="iamt-bonusbox"><input type="checkbox" name="iamp_is_bonus" id="iamp_is_bonus" value="1"> 🎁 <strong>Bonus (pa pagesë)</strong> — klienti nuk pagoi për këtë kurs, e merr falas si pjesë e një oferte</label>
+				<div class="iamt-hint" id="iamp_bonus_hint" style="display:none">Bonusi regjistrohet me 0 € dhe nuk llogaritet si e hyrë as si provizion. Mos e regjistro përsëri me çmim kursin që klienti e mori falas.</div>
+
 				<label>Kursi ose oferta *</label>
 				<select name="iamp_package" required>
 					<option value="">Zgjidh…</option>
@@ -335,6 +342,7 @@ class IAMP_Team_Front {
 					<?php endforeach; ?>
 				</select>
 
+				<div id="iamp_pay_block">
 				<div class="iamt-grid">
 					<div><label>Shuma e paguar *</label><input type="number" step="0.01" min="0" name="iamp_amount" required></div>
 					<div><label>Valuta</label><select name="iamp_currency"><option>EUR</option><option>CHF</option><option>USD</option><option>GBP</option><option>ALL</option><option>MKD</option></select></div>
@@ -355,6 +363,7 @@ class IAMP_Team_Front {
 					<?php endforeach; ?>
 				</select>
 				<div class="iamt-hint">Ko-fi, bankë, PayPal dhe Digistore24 shkojnë te kompania. Për Ria, Western Union, MoneyGram, kesh ose kartelë zgjidh personin që i mori paratë (p.sh. Teuta). Shuma e plotë i zbritet bonusit të asaj personi; bonusi i shitjes mbetet te shitësja.</div>
+				</div>
 
 				<label>Bonus falas shtesë (vetëm nëse klienti merr diçka përtej ofertës)</label>
 				<div class="iamt-courses">
@@ -394,6 +403,21 @@ class IAMP_Team_Front {
 					var online = /ko-fi|bank|paypal|digistore/i.test(mSel.value);
 					if (online) { cSel.value = 'company'; } else if (cSel.value === 'company' || cSel.value === '') { cSel.value = ''; }
 				});
+			}
+			// "Bonus (pa pagesë)": fshihen fushat e pagesës, shuma bëhet 0.
+			var bChk = document.getElementById('iamp_is_bonus'), pay = document.getElementById('iamp_pay_block'), bHint = document.getElementById('iamp_bonus_hint');
+			if (bChk && pay) {
+				var payReq = Array.prototype.slice.call(pay.querySelectorAll('[required]'));
+				var toggleBonus = function () {
+					var on = bChk.checked;
+					pay.style.display = on ? 'none' : '';
+					if (bHint) { bHint.style.display = on ? '' : 'none'; }
+					payReq.forEach(function (f) { if (on) { f.removeAttribute('required'); } else { f.setAttribute('required', 'required'); } });
+					var amt = form.querySelector('[name=iamp_amount]');
+					if (amt && on) { amt.value = '0'; }
+				};
+				bChk.addEventListener('change', toggleBonus);
+				toggleBonus();
 			}
 			function lock(on) { btn.disabled = on; btn.style.opacity = on ? '.5' : ''; btn.style.cursor = on ? 'not-allowed' : ''; }
 			function check() {
